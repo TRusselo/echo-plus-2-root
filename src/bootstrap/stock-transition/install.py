@@ -175,7 +175,10 @@ def local_preflight(args: argparse.Namespace) -> dict[str, bytes]:
 def serial_command(port, line: str, *, timeout: int = 8) -> str:
     marker = f"LIDAR_COMMAND_DONE_{secrets.token_hex(8)}"
     port.reset_input_buffer()
-    port.write(f"{line}; printf '\\n{marker}\\n'\n".encode("ascii"))
+    # Clearing received bytes does not clear an unfinished command that the
+    # interactive recovery shell still holds in its line editor.  Ctrl-U
+    # discards that pending line before sending the checked command.
+    port.write(b"\x15" + f"{line}; printf '\\n{marker}\\n'\n".encode("ascii"))
     output = bytearray()
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
