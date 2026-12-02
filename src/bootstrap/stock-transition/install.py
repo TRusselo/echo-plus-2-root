@@ -311,6 +311,23 @@ def require_label(port, path: str, label: str) -> None:
         raise RuntimeError(f"SELinux label differs: {path}")
 
 
+def path_exists(port, path: str) -> bool:
+    """Read one exact existence result without trusting shell output shape."""
+    answer = serial_command(port, f"test -e {path}; echo LIDAR_PATH_EXISTS=$?")
+    if "LIDAR_PATH_EXISTS=0" in answer:
+        return True
+    if "LIDAR_PATH_EXISTS=1" in answer:
+        return False
+    raise RuntimeError(f"could not determine whether path exists: {path}")
+
+
+def require_metadata(port, path: str, owner: str, mode: str) -> None:
+    """Check persisted ownership and mode before reusing a prior stage."""
+    answer = serial_command(port, f"{TOYBOX} stat -c '%u:%g %a' {path}")
+    if f"{owner} {mode}" not in answer.splitlines():
+        raise RuntimeError(f"owner or mode differs: {path}")
+
+
 def stage_userdata(args: argparse.Namespace, port, files: dict[str, bytes]) -> None:
     """5. Commit only the helper and public ADB key as ordinary /data files."""
     created_node = False
@@ -324,8 +341,21 @@ def stage_userdata(args: argparse.Namespace, port, files: dict[str, bytes]) -> N
         mounted = True
         if " /data ext4 rw," not in serial_command(port, "cat /proc/mounts"):
             raise RuntimeError("userdata read-write mount not confirmed")
-        for path in ("/data/x", STAGE_HELPER, FINAL_KEY, STAGE_KEY):
-            serial_checked(port, f"test ! -e {path}", "TARGET_FREE")
+        present = {path: path_exists(port, path)
+                   for path in ("/data/x", STAGE_HELPER, FINAL_KEY, STAGE_KEY)}
+        if present[STAGE_HELPER] or present[STAGE_KEY]:
+            raise RuntimeError("incomplete staged userdata files already exist")
+        if present["/data/x"] or present[FINAL_KEY]:
+            if not present["/data/x"] or not present[FINAL_KEY]:
+                raise RuntimeError("only one committed userdata file exists")
+            readback_data(args, port, FINAL_KEY, digest(files["key"]))
+            readback_data(args, port, "/data/x", args.helper_sha256)
+            require_metadata(port, FINAL_KEY, "1000:2000", "640")
+            require_metadata(port, "/data/x", "0:0", "700")
+            require_label(port, FINAL_KEY, "u:object_r:adb_keys_file:s0")
+            require_label(port, "/data/x", "u:object_r:init_exec:s0")
+            print("CHECKPOINT_INSTALL_USERDATA_ALREADY_STAGED_OK", flush=True)
+            return
         empty_targets_checked = True
         serial_checked(port, f"{TOYBOX} mkdir -p /data/misc/adb", "KEY_DIR")
         serial_checked(port, f"{TOYBOX} chown 1000:2000 /data/misc/adb", "KEY_DIR_OWNER")
