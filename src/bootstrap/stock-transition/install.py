@@ -69,7 +69,10 @@ def checked_file(path: Path, size: int, expected_sha: str) -> bytes:
 def command(args: list[str], *, timeout: int = 30) -> str:
     result = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
     if result.returncode:
-        raise RuntimeError(f"{Path(args[0]).name} {args[1]} failed: {(result.stdout + result.stderr)[-300:]}")
+        operation = " ".join(args[1:3])
+        detail = (result.stdout + result.stderr).strip()[-500:] or "no output"
+        raise RuntimeError(
+            f"{Path(args[0]).name} {operation} exited {result.returncode}: {detail}")
     return result.stdout.strip()
 
 
@@ -533,7 +536,9 @@ def install_and_arm_app(args: argparse.Namespace, files: dict[str, bytes]) -> No
     # This is an initial install, never an upgrade of an app-controlled tree.
     installed = adb(args, "shell", "pm", "list", "packages", PACKAGE).splitlines()
     if f"package:{PACKAGE}" not in installed:
-        result = adb(args, "install", str(args.apk), timeout=120)
+        # Android 6's streaming install path aborts on this build. The classic
+        # push-then-install transport has been observed to complete normally.
+        result = adb(args, "install", "--no-streaming", str(args.apk), timeout=120)
         if "Success" not in result:
             raise RuntimeError("Package Manager did not confirm the app install")
     paths = adb(args, "shell", "pm", "path", PACKAGE).splitlines()

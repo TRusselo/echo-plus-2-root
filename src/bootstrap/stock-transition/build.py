@@ -31,7 +31,7 @@ NS65741_8149N_INPUTS = {
     "policy": (357607, "b3f0276427bd28167b21b45c952d4b0eb710ff9376999660b7a179a7b0beaaf2"),
 }
 OUTPUTS = {
-    "safe-usb.rc": (29588, "eb6f6619be7ece148e023c13b17243f6f2e3d992cf7cff67154e02ef624e2231"),
+    "safe-usb.rc": (29635, "b73382c41764d562fa95d61a095d941cf81fd33b686f523d59a3720f177c8b76"),
     "preserve-usb.rc": (5704, "612a35d9d3d6625de91fd2815911a4ce6e8214d8470a4b0080d153282e54f5db"),
 }
 SWITCHROOT_MAPPED_SIZE = 800
@@ -88,7 +88,7 @@ def replace_once(source: bytes, old: bytes, new: bytes, name: str) -> bytes:
 
 
 def patch_mtp_usb(source: bytes) -> bytes:
-    """Keep a supervised ADB daemon in the verified stock MTP trigger.
+    """Restore USB enumeration and supervise ADB in the stock MTP trigger.
 
     The trigger is taken from the private input file, not copied into this
     repository. The entire source file and final output have pinned hashes.
@@ -103,6 +103,11 @@ def patch_mtp_usb(source: bytes) -> bytes:
         raise ValueError("stock MTP trigger layout changed")
     patched = replace_once(original, b"/idProduct 2008\n", b"/idProduct 201D\n", "MTP product ID")
     patched = replace_once(patched, b"/functions ${sys.usb.config}\n", b"/functions mtp,adb\n", "MTP ADB function")
+    patched = replace_once(patched,
+                           b"    write /sys/class/android_usb/android0/enable 1\n",
+                           b"    write /sys/devices/platform/mt_usb/cmode 1\n"
+                           b"    write /sys/class/android_usb/android0/enable 1\n",
+                           "MTP USB enumeration mode")
     patched = replace_once(patched,
                            b"    write /sys/class/android_usb/android0/enable 1\n"
                            b"    setprop sys.usb.state ${sys.usb.config}\n",
