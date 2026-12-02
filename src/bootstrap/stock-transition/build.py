@@ -32,7 +32,7 @@ NS65741_8149N_INPUTS = {
 }
 OUTPUTS = {
     "safe-usb.rc": (29588, "eb6f6619be7ece148e023c13b17243f6f2e3d992cf7cff67154e02ef624e2231"),
-    "preserve-usb.rc": (5726, "5c41a8b9ef664b0802ca7fbabe9f96b2eddff5c3e5845fd54db0ad9ff78750df"),
+    "preserve-usb.rc": (5704, "612a35d9d3d6625de91fd2815911a4ce6e8214d8470a4b0080d153282e54f5db"),
 }
 SWITCHROOT_MAPPED_SIZE = 800
 SWITCHROOT_MAPPED_SHA256 = "94363b82f551154eb3301c357e12d98acd6c0dbd5c32e436833ceddacb31c6fc"
@@ -47,6 +47,10 @@ TCP_ADB_ON = b"    setprop service.adb.tcp.port 5555\n"
 TCP_ADB_OFF = b"    setprop service.adb.tcp.port -1\n"
 USB_DISABLE_TRIGGER = b"on property:sys.usb.config=none && property:sys.usb.configfs=0\n"
 USB_INERT_TRIGGER = b"on property:sys.usb.config=lidar_no_action && property:sys.usb.configfs=0\n"
+USB_BOOT_CONFIG = (b"on boot && property:persist.sys.usb.config=*\n"
+                   b"    setprop sys.usb.config ${persist.sys.usb.config}\n")
+USB_TRANSITION_CONFIG = (b"on boot && property:persist.sys.usb.config=*\n"
+                         b"    setprop sys.usb.config mtp\n")
 
 
 def sha(data: bytes) -> str:
@@ -220,13 +224,16 @@ def main() -> None:
     stock_rc = input_check(args.stock_usb_rc.read_bytes(), "stock_usb_rc")
     generic_rc = input_check(args.generic_usb_rc.read_bytes(), "generic_usb_rc")
 
-    # Disable the stock network ADB trigger and keep the temporary recovery
-    # USB ADB function through Android's ordinary MTP transition. Both edits
-    # are bind-mounted copies in RAM; the stock files remain on read-only /system.
+    # Disable the stock network ADB trigger and make this RAM-only transition
+    # request MTP explicitly. The patched platform trigger exposes MTP plus ADB
+    # and starts stock adbd even when the persistent stock setting is `none`.
+    # All edits are bind-mounted copies; read-only /system remains unchanged.
     safe = replace_once(stock_rc, TCP_ADB_ON, TCP_ADB_OFF, "stock TCP ADB")
     safe = patch_mtp_usb(safe)
     preserve = replace_once(generic_rc, USB_DISABLE_TRIGGER,
                             USB_INERT_TRIGGER, "generic USB disable trigger")
+    preserve = replace_once(preserve, USB_BOOT_CONFIG,
+                            USB_TRANSITION_CONFIG, "transition USB boot config")
     expected_runtime = (POLICY_LOADER_RUNTIME_SHA256 if profile == NS6575_8338N else
                         NS65741_8149N_POLICY_LOADER_RUNTIME_SHA256
                         if profile == NS65741_8149N else None)
